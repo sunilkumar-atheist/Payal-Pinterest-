@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payal | Visual Discovery</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* --- CSS STYLES --- */
+        :root {
+            --bg-gradient: linear-gradient(135deg, #fdfbfb 0%, #ebedee 100%);
+            --primary-color: #e60023;
+            --primary-hover: #ad081b;
+            --text-dark: #111111;
+            --text-light: #5f5f5f;
+            --card-bg: #ffffff;
+            --shadow-soft: 0 4px 12px rgba(0, 0, 0, 0.08);
+            --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.12);
+            --radius: 16px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+        body { background: var(--bg-gradient); min-height: 100vh; color: var(--text-dark); }
+
+        /* Header */
+        .header { position: sticky; top: 0; z-index: 1000; background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); padding: 1rem 0; border-bottom: 1px solid rgba(0,0,0,0.05); }
+        .header-container { max-width: 1400px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+        .logo { font-weight: 700; font-size: 1.5rem; color: var(--primary-color); cursor: pointer; }
+
+        .search-container { flex: 1; max-width: 600px; background: #e9e9e9; border-radius: 24px; display: flex; align-items: center; padding: 12px 16px; }
+        .search-container input { border: none; background: transparent; width: 100%; font-size: 1rem; outline: none; margin-left: 8px; }
+
+        .btn-primary { background: var(--primary-color); color: white; border: none; padding: 12px 24px; border-radius: 24px; font-weight: 600; cursor: pointer; transition: 0.2s; display: flex; align-items: center; gap: 8px; }
+        .btn-primary:hover { background: var(--primary-hover); transform: scale(1.02); }
+
+        /* Masonry Grid */
+        .main-container { max-width: 1400px; margin: 24px auto; padding: 0 24px; }
+        .masonry-grid { column-count: 5; column-gap: 16px; }
+        @media (max-width: 1200px) { .masonry-grid { column-count: 4; } }
+        @media (max-width: 900px) { .masonry-grid { column-count: 3; } }
+        @media (max-width: 600px) { .masonry-grid { column-count: 2; } .search-container { display: none; } }
+
+        /* Cards */
+        .pin-card { break-inside: avoid; margin-bottom: 16px; border-radius: var(--radius); overflow: hidden; position: relative; background: var(--card-bg); box-shadow: var(--shadow-soft); transition: 0.3s; animation: fadeIn 0.5s ease-out; }
+        .pin-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-hover); }
+        .pin-card img { width: 100%; display: block; }
+        
+        .card-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.3); opacity: 0; transition: 0.2s; display: flex; justify-content: flex-end; padding: 12px; }
+        .pin-card:hover .card-overlay { opacity: 1; }
+        .delete-btn { background: white; border: none; padding: 8px 16px; border-radius: 18px; font-weight: 600; cursor: pointer; height: fit-content; }
+        .delete-btn:hover { background: var(--primary-color); color: white; }
+
+        /* Utilities */
+        .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #111; color: white; padding: 12px 24px; border-radius: 50px; z-index: 2000; transition: 0.3s; box-shadow: 0 5px 15px rgba(0,0,0,0.2); }
+        .empty-state { text-align: center; padding: 80px 0; color: var(--text-light); }
+        .loader { width: 16px; height: 16px; border: 2px solid #fff; border-bottom-color: transparent; border-radius: 50%; display: inline-block; animation: rotation 1s linear infinite; }
+        @keyframes rotation { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <header class="header">
+        <div class="header-container">
+            <div class="logo">Payal.</div>
+            <div class="search-container">
+                <input type="text" id="searchInput" placeholder="Search images...">
+            </div>
+            <div class="nav-actions">
+                <input type="file" id="fileInput" accept="image/*" hidden>
+                <button id="uploadBtn" class="btn-primary">
+                    <span id="btnText">Upload</span>
+                    <span id="loader" class="loader hidden"></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="main-container">
+        <div id="masonryGrid" class="masonry-grid"></div>
+        <div id="emptyState" class="empty-state hidden">
+            <h3>No images found. Start uploading!</h3>
+        </div>
+    </main>
+
+    <script>
+        /* --- JAVASCRIPT LOGIC --- */
+        const STORAGE_KEY = 'payal_data';
+        let images = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const masonryGrid = document.getElementById('masonryGrid');
+        const searchInput = document.getElementById('searchInput');
+
+        // Initial Render
+        render();
+
+        uploadBtn.onclick = () => fileInput.click();
+
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (file.size > 1500000) return showToast("File too large (Max 1.5MB)");
+
+            toggleLoading(true);
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const newImg = { id: Date.now(), name: file.name, src: event.target.result };
+                images.unshift(newImg);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(images));
+                render();
+                toggleLoading(false);
+                showToast("Uploaded successfully!");
+            };
+            reader.readAsDataURL(file);
+        };
+
+        searchInput.oninput = (e) => {
+            const term = e.target.value.toLowerCase();
+            render(images.filter(img => img.name.toLowerCase().includes(term)));
+        };
+
+        function render(data = images) {
+            masonryGrid.innerHTML = '';
+            document.getElementById('emptyState').classList.toggle('hidden', data.length > 0);
+            data.forEach(img => {
+                const card = document.createElement('div');
+                card.className = 'pin-card';
+                card.innerHTML = `
+                    <img src="${img.src}" alt="${img.name}">
+                    <div class="card-overlay">
+                        <button class="delete-btn" onclick="deleteImg(${img.id})">Delete</button>
+                    </div>
+                `;
+                masonryGrid.appendChild(card);
+            });
+        }
+
+        window.deleteImg = (id) => {
+            if (confirm("Delete this image?")) {
+                images = images.filter(img => img.id !== id);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(images));
+                render();
+                showToast("Image removed.");
+            }
+        };
+
+        function toggleLoading(show) {
+            document.getElementById('btnText').classList.toggle('hidden', show);
+            document.getElementById('loader').classList.toggle('hidden', !show);
+        }
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.remove('hidden');
+            setTimeout(() => t.classList.add('hidden'), 3000);
+        }
+    </script>
+</body>
+</html>
